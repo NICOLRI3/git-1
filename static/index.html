@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>工单台账自动化统计平台</title>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: "Microsoft YaHei", Arial, sans-serif; margin: 0; background: #f5f7fa; color: #333; }
+    header { background: #2c3e50; color: #fff; padding: 18px 24px; }
+    header h1 { margin: 0; font-size: 20px; }
+    header p { margin: 4px 0 0; font-size: 13px; opacity: .8; }
+    .container { max-width: 1100px; margin: 20px auto; padding: 0 16px; }
+    .card { background: #fff; border-radius: 8px; padding: 18px; box-shadow: 0 2px 8px rgba(0,0,0,.06); margin-bottom: 18px; }
+    .upload-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    input[type=file] { font-size: 14px; }
+    button { background: #2c3e50; color: #fff; border: none; padding: 9px 18px; border-radius: 5px; cursor: pointer; font-size: 14px; }
+    button:hover { background: #1a252f; }
+    button.ghost { background: #e8eef5; color: #2c3e50; }
+    .kpis { display: flex; gap: 14px; flex-wrap: wrap; }
+    .kpi { flex: 1; min-width: 150px; background: #f0f4f8; border-radius: 8px; padding: 14px; text-align: center; }
+    .kpi .num { font-size: 26px; font-weight: 700; color: #2c3e50; }
+    .kpi .label { font-size: 13px; color: #666; margin-top: 4px; }
+    .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .chart { height: 320px; }
+    .hint { font-size: 12px; color: #999; margin-top: 8px; }
+    #status { font-size: 13px; margin-left: 8px; color: #27ae60; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>工单台账自动化统计平台</h1>
+    <p>上传 Excel 台账 → 自动统计分布与趋势 → 可视化展示 → 一键导出周报数据</p>
+  </header>
+
+  <div class="container">
+    <div class="card">
+      <div class="upload-row">
+        <input type="file" id="file" accept=".xlsx,.xls">
+        <button onclick="upload()">上传并统计</button>
+        <button class="ghost" onclick="exportExcel()">导出 Excel 报表</button>
+        <span id="status"></span>
+      </div>
+      <div class="hint">支持「问题台账模板.xlsx」格式；列包含：日期 / 来源单位·地区 / 咨询人 / 问题类型 / 问题描述 / 处理动作 / 处理状态 / 是否系统缺陷 / 闭环日期</div>
+    </div>
+
+    <div class="card" id="kpiCard" style="display:none">
+      <div class="kpis">
+        <div class="kpi"><div class="num" id="k_total">0</div><div class="label">工单总数</div></div>
+        <div class="kpi"><div class="num" id="k_defect">0</div><div class="label">系统缺陷数</div></div>
+        <div class="kpi"><div class="num" id="k_closed">0</div><div class="label">已闭环</div></div>
+        <div class="kpi"><div class="num" id="k_rate">0%</div><div class="label">闭环率</div></div>
+      </div>
+    </div>
+
+    <div class="card" id="chartCard" style="display:none">
+      <div class="charts">
+        <div id="chartType" class="chart"></div>
+        <div id="chartStatus" class="chart"></div>
+        <div id="chartRegion" class="chart"></div>
+        <div id="chartDate" class="chart"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let typeChart, statusChart, regionChart, dateChart;
+
+    async function upload() {
+      const fileInput = document.getElementById('file');
+      if (!fileInput.files.length) { alert('请先选择 Excel 文件'); return; }
+      const fd = new FormData();
+      fd.append('file', fileInput.files[0]);
+      document.getElementById('status').textContent = '统计中...';
+      try {
+        const res = await fetch('/api/upload', { method: 'POST', body: fd });
+        if (!res.ok) { const e = await res.json(); throw new Error(e.detail || '失败'); }
+        const data = await res.json();
+        render(data);
+        document.getElementById('status').textContent = '✓ 统计完成';
+      } catch (e) {
+        document.getElementById('status').textContent = '✗ ' + e.message;
+      }
+    }
+
+    function render(data) {
+      document.getElementById('kpiCard').style.display = 'block';
+      document.getElementById('chartCard').style.display = 'block';
+      document.getElementById('k_total').textContent = data.total || 0;
+      document.getElementById('k_defect').textContent = data.defect_count || 0;
+      document.getElementById('k_closed').textContent = data.closed_count || 0;
+      document.getElementById('k_rate').textContent = (data.close_rate || 0) + '%';
+
+      typeChart = echarts.init(document.getElementById('chartType'));
+      typeChart.setOption({
+        title: { text: '问题类型分布', left: 'center' },
+        tooltip: {}, legend: { bottom: 0 },
+        series: [{ type: 'pie', radius: '55%',
+          data: Object.entries(data.by_type || {}).map(([name, value]) => ({ name, value })) }]
+      });
+
+      statusChart = echarts.init(document.getElementById('chartStatus'));
+      statusChart.setOption({
+        title: { text: '处理状态分布', left: 'center' },
+        tooltip: {}, xAxis: { type: 'category', data: Object.keys(data.by_status || {}) },
+        yAxis: { type: 'value' },
+        series: [{ type: 'bar', data: Object.values(data.by_status || {}), itemStyle: { color: '#3498db' } }]
+      });
+
+      regionChart = echarts.init(document.getElementById('chartRegion'));
+      regionChart.setOption({
+        title: { text: '来源地区分布', left: 'center' },
+        tooltip: {}, xAxis: { type: 'value' },
+        yAxis: { type: 'category', data: Object.keys(data.by_region || {}).reverse() },
+        series: [{ type: 'bar', data: Object.values(data.by_region || {}).reverse(), itemStyle: { color: '#9b59b6' } }]
+      });
+
+      const dates = Object.keys(data.by_date || {}).sort();
+      dateChart = echarts.init(document.getElementById('chartDate'));
+      dateChart.setOption({
+        title: { text: '每日工单趋势', left: 'center' },
+        tooltip: {}, xAxis: { type: 'category', data: dates },
+        yAxis: { type: 'value' },
+        series: [{ type: 'line', smooth: true, data: dates.map(d => data.by_date[d]), itemStyle: { color: '#e67e22' } }]
+      });
+    }
+
+    async function exportExcel() {
+      const res = await fetch('/api/export');
+      if (res.ok) {
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = '工单统计报表.xlsx'; a.click();
+      } else { alert('导出失败，请先上传台账'); }
+    }
+
+    window.addEventListener('resize', () => {
+      [typeChart, statusChart, regionChart, dateChart].forEach(c => c && c.resize());
+    });
+  </script>
+</body>
+</html>

@@ -1,3 +1,29 @@
-# git
+# 工单台账自动化统计
 
-This repository was created from the local folder `E:\实习\test\git`.
+实习的时候每天在微信群收用户问题，要手动抄到 Excel 再每周做统计写周报，太费时间，
+于是自己写了这个小工具：传一份台账 Excel，自动出分布图和周报数据。
+
+## 功能
+- 上传 Excel 台账，自动按 问题类型 / 处理状态 / 来源地区 / 日期 统计
+- 网页上用图表看分布和趋势（ECharts）
+- 一键导出统计报表（多 Sheet 的 Excel）
+- 统计结果存到本地 SQLite，方便以后比对
+
+## 技术
+Python + FastAPI + Pandas + SQLite，前端用 ECharts。
+
+## 怎么跑
+```bash
+pip install -r requirements.txt
+python -m uvicorn main:app --reload
+# 浏览器打开 http://127.0.0.1:8000
+```
+点「上传并统计」选一份台账 Excel（参考 `sample_data/示例台账_脱敏版.xlsx`），
+就能看到图表；「导出 Excel 报表」可下载统计结果。
+
+## 台账格式
+表头需包含：日期、来源单位·地区、咨询人、问题类型、问题描述、处理动作、处理状态、是否系统缺陷、闭环日期。
+（脱敏版台账表头在第 2 行的也能识别。）
+
+## 说明
+个人练习项目，代码和实习单位的政务平台无关。
